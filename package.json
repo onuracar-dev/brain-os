@@ -1,0 +1,14 @@
+{
+  "name": "brain-os",
+  "version": "2.0.0",
+  "description": "Local-first Cognitive Operating System & 3D Anatomical Cortex for AI coding agents — Hybrid BM25+Graph search, Token-Budgeted Context Compiler, Zero-Dep MCP Server, Decision Lifecycle & Anti-Rot Diagnostics.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "node viewer/server.mjs",
+    "mcp": "node viewer/mcp/brain-mcp.mjs",
+    "setup": "node scripts/setup.mjs",
+    "lint": "node scripts/cli-lint.mjs",
+    "reset-demo": "node scripts/reset-demo.mjs"
+  }
+}

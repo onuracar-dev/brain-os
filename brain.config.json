@@ -1,0 +1,10 @@
+{
+  "name": "brain-os",
+  "lang": "en",
+  "staleDays": 14,
+  "domainMeta": {
+    "01-flagship-product": { "short": "Product", "label": "01 · Flagship Product", "region": "Prefrontal" },
+    "02-gpu-systems": { "short": "GPU Lab", "label": "02 · GPU Systems", "region": "Temporal" },
+    "03-build-in-public": { "short": "Public", "label": "03 · Build in Public", "region": "Parietal" }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "brain-os-viewer",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "marked": "^15.0.0",
+    "three": "^0.174.0"
+  }
+}
