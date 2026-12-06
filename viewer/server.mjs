@@ -8,6 +8,7 @@ import {
   safeResolveBrainPath,
   parseFrontmatter,
   loadBrainSnapshot,
+  invalidateBrainCache,
   captureMemory,
   createDomain,
 } from './engine/brain-store.mjs';
@@ -252,6 +253,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Missing content' });
       }
       await fsp.writeFile(resolved.full, payload.raw, 'utf8');
+      invalidateBrainCache(BRAIN_ROOT);
       const changedId = resolved.rel.replace(/\.md$/i, '');
       broadcastEvent('brain-updated', { changedId });
       recordAndBroadcastSynapse({

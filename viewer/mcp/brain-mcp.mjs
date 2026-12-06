@@ -48,7 +48,7 @@ const TOOLS = [
   {
     name: 'brain_search',
     description:
-      'Hybrid local search (Okapi BM25 + 1-hop graph-neighbor expansion + role & freshness weighting) across the user Second Brain.',
+      'Hybrid local search (Okapi BM25 + 1-hop graph-neighbor expansion + role & freshness weighting) across the user Second Brain. Call when past cross-project decisions, hardware recipes, or stored knowledge are relevant; avoid unnecessary calls during routine isolated coding.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -65,7 +65,7 @@ const TOOLS = [
   {
     name: 'brain_context',
     description:
-      'Compile a strictly token-budgeted, context-isolated markdown brief for a specific domain and/or task query, with mandatory [source: path#section, updated] citations.',
+      'Compile a strictly token-budgeted, context-isolated markdown brief for a specific domain and/or task query, with mandatory [source: path#section, updated] citations. Call when entering a known domain task or pulling specific project playbooks/decisions.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -95,7 +95,7 @@ const TOOLS = [
   {
     name: 'brain_capture',
     description:
-      'Atomically append an immutable timestamped raw capture to raw/captures/ and log.md without modifying compiled playbooks.',
+      'Atomically append an immutable timestamped raw capture to raw/captures/ and log.md without modifying compiled playbooks. Only call when the user explicitly asks to save a note/decision to their Second Brain.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -114,7 +114,7 @@ const TOOLS = [
   {
     name: 'brain_lint',
     description:
-      'Run anti-rot health diagnostics: detects broken [[wikilinks]], stale active STATE files, orphaned raw captures, contradictions, and decision lifecycle summary.',
+      'Run anti-rot health diagnostics: detects broken [[wikilinks]], stale active STATE files, orphaned raw captures, contradictions, and decision lifecycle summary. Call when auditing or checking Second Brain health.',
     inputSchema: {
       type: 'object',
       properties: {

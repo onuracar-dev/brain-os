@@ -76,7 +76,7 @@ async function main() {
   console.log('\n--- MCP Configuration (Antigravity · Claude Code · Cursor · Windsurf) ---\n');
   console.log(JSON.stringify(mcpJson, null, 2));
   console.log('\nPaste the snippet above into:');
-  console.log('  • Antigravity : ~/.gemini/antigravity/mcp_config.json');
+  console.log('  • Antigravity : ~/.gemini/config/mcp_config.json');
   console.log('  • Claude Code : ~/.claude.json  (or project .mcp.json)');
   console.log('  • Cursor      : ~/.cursor/mcp.json');
   console.log('\nNext steps:');

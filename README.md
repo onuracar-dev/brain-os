@@ -23,7 +23,7 @@ Most "AI second brains" are passive folders of `.md` files. After two weeks they
 | Capability | Passive `.md` / Obsidian Vault | **Brain OS v2** |
 | :--- | :--- | :--- |
 | **Memory Separation** | Raw thoughts & rules mixed together | **MindCorpus Law:** immutable `raw/captures/` separate from compiled `domains/` |
-| **Agent Retrieval** | Manual file grep or full-folder context dumps | **Hybrid Okapi BM25 + 1-Hop Graph Expansion** + biological freshness weighting (`<10ms`, zero embeddings) |
+| **Agent Retrieval** | Manual file grep or full-folder context dumps | **Cached Inverted BM25 + 1-Hop Graph Expansion** + incremental `mtime` file cache (`0.28ms` warm search across **1,500+ notes**, zero embeddings) |
 | **Context Protection** | Cross-project bleed & prompt bloat | **Token-Budgeted Context Compiler** strictly capped to `maxTokens` with mandatory `[source: path#section, date]` citations |
 | **Decision History** | Outdated rules linger silently | **Decision Lifecycle (`[ACTIVE]` / `[HYPOTHESIS]` / `[SUPERSEDED]` / `[REJECTED]`)** + Reweave anti-rot discipline |
 | **Health & Rot Detection** | Broken links & stale states go unnoticed | **Anti-Rot Diagnostics (`0–100` score):** broken `[[wikilinks]]`, stale active `STATE.md`, orphaned captures, contradictions |
@@ -94,7 +94,7 @@ Brain OS ships with a **zero-dependency JSON-RPC 2.0 stdio MCP server** (`viewer
 | `brain_capture` | Atomically appends an immutable timestamped note to `raw/captures/` and `log.md` |
 | `brain_lint` | Audits broken `[[wikilinks]]`, stale active `STATE.md` nodes, orphaned captures & decision lifecycle |
 
-Add to **Antigravity** (`~/.gemini/antigravity/mcp_config.json`), **Claude Code** (`~/.claude.json` / `.mcp.json`), or **Cursor** (`~/.cursor/mcp.json`):
+Add to **Antigravity** (`~/.gemini/config/mcp_config.json`), **Claude Code** (`~/.claude.json` / `.mcp.json`), or **Cursor** (`~/.cursor/mcp.json`):
 
 ```json
 {

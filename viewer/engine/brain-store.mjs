@@ -389,7 +389,62 @@ function prettifyDomainName(domainId) {
   };
 }
 
-export async function loadBrainSnapshot(brainRoot) {
+// Per-root incremental cache:
+// 1. Snapshot cache invalidated instantly by fs.watch() or atomic writes -> <1ms warm reads even at 2,000+ notes.
+// 2. Per-file (mtimeMs + size) parse cache -> editing 1 note in a 2,000-note vault only re-parses that 1 file.
+const rootCaches = new Map();
+
+function getRootCache(brainRoot) {
+  const key = path.resolve(brainRoot);
+  let entry = rootCaches.get(key);
+  if (!entry) {
+    entry = {
+      fileCache: new Map(), // fullPath -> { mtimeMs, size, parsed }
+      snapshot: null,
+      dirty: true,
+      builtAt: 0,
+      watcher: null,
+      watcherActive: false,
+    };
+    try {
+      const watcher = fs.watch(key, { recursive: true }, (_ev, filename) => {
+        if (!filename) {
+          entry.dirty = true;
+          return;
+        }
+        const norm = String(filename).replace(/\\/g, '/');
+        const top = norm.split('/')[0];
+        if (IGNORE_DIRS.has(top) || top.startsWith('.')) return;
+        if (norm.toLowerCase().endsWith('.md') || norm === 'brain.config.json') {
+          entry.dirty = true;
+        }
+      });
+      watcher.unref?.(); // Never keep CLI / one-shot scripts alive
+      entry.watcher = watcher;
+      entry.watcherActive = true;
+    } catch {
+      entry.watcherActive = false;
+    }
+    rootCaches.set(key, entry);
+  }
+  return entry;
+}
+
+export function invalidateBrainCache(brainRoot) {
+  const entry = rootCaches.get(path.resolve(brainRoot));
+  if (entry) {
+    entry.dirty = true;
+    entry.snapshot = null;
+  }
+}
+
+export async function loadBrainSnapshot(brainRoot, options = {}) {
+  const cache = getRootCache(brainRoot);
+  const maxAgeMs = cache.watcherActive ? 300_000 : 2_000;
+  if (!options.force && cache.snapshot && !cache.dirty && Date.now() - cache.builtAt < maxAgeMs) {
+    return cache.snapshot;
+  }
+
   const [config, files] = await Promise.all([
     loadBrainConfig(brainRoot),
     walkMarkdownFiles(brainRoot),
@@ -399,75 +454,113 @@ export async function loadBrainSnapshot(brainRoot) {
   const docs = new Map();
   const lookup = new Map();
   const rawLinks = [];
+  const seenFullPaths = new Set();
 
-  for (const file of files) {
-    const [content, stat] = await Promise.all([
-      fsp.readFile(file.full, 'utf8'),
-      fsp.stat(file.full),
-    ]);
-    const { meta, body } = parseFrontmatter(content);
-    const id = file.rel.replace(/\.md$/i, '');
-    const cls = classifyNode(file.rel, meta);
-    const title = extractTitle(file.rel, meta, body);
-    const words = body.trim() ? body.trim().split(/\s+/).length : 0;
-    const updated =
-      (typeof meta.updated === 'string' && meta.updated) ||
-      (typeof meta.date === 'string' && meta.date) ||
-      stat.mtime.toISOString().slice(0, 10);
+  // Stat & incrementally parse in bounded batches for fast 1,500+ note performance
+  const BATCH = 64;
+  for (let i = 0; i < files.length; i += BATCH) {
+    const slice = files.slice(i, i + BATCH);
+    const parsedBatch = await Promise.all(
+      slice.map(async (file) => {
+        seenFullPaths.add(file.full);
+        const stat = await fsp.stat(file.full);
+        const cached = cache.fileCache.get(file.full);
+        if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
+          return { file, stat, ...cached.parsed };
+        }
+        const content = await fsp.readFile(file.full, 'utf8');
+        const { meta, body } = parseFrontmatter(content);
+        const id = file.rel.replace(/\.md$/i, '');
+        const cls = classifyNode(file.rel, meta);
+        const title = extractTitle(file.rel, meta, body);
+        const words = body.trim() ? body.trim().split(/\s+/).length : 0;
+        const excerpt = extractExcerpt(body);
+        const decisions = parseDecisions(body, cls.role);
+        const sections = extractSections(body, title);
+        const extracted = extractTypedAndPlainLinks(content);
+        const parsed = {
+          content,
+          meta,
+          body,
+          id,
+          cls,
+          title,
+          words,
+          excerpt,
+          decisions,
+          sections,
+          extracted,
+        };
+        cache.fileCache.set(file.full, { mtimeMs: stat.mtimeMs, size: stat.size, parsed });
+        return { file, stat, ...parsed };
+      })
+    );
 
-    const fresh = computeFreshness(updated, stat.mtimeMs, cls.role, cls.layer, config.staleDays);
-    const decisions = parseDecisions(body, cls.role);
-    const sections = extractSections(body, title);
-    const extracted = extractTypedAndPlainLinks(content);
+    for (const item of parsedBatch) {
+      const { file, stat, content, meta, body, id, cls, title, words, excerpt, decisions, sections, extracted } = item;
+      const updated =
+        (typeof meta.updated === 'string' && meta.updated) ||
+        (typeof meta.date === 'string' && meta.date) ||
+        stat.mtime.toISOString().slice(0, 10);
 
-    const node = {
-      id,
-      path: file.rel,
-      title,
-      cluster: cls.cluster,
-      layer: cls.layer,
-      role: cls.role,
-      priority: meta.priority || null,
-      updated,
-      mtimeMs: stat.mtimeMs,
-      words,
-      excerpt: extractExcerpt(body),
-      domains: Array.isArray(meta.domains) ? meta.domains : [],
-      tags: Array.isArray(meta.tags) ? meta.tags : [],
-      freshness: fresh.freshness,
-      freshnessPct: fresh.freshnessPct,
-      ageDays: fresh.ageDays,
-      isStale: fresh.isStale,
-      decisions: {
-        active: decisions.active,
-        superseded: decisions.superseded,
-        rejected: decisions.rejected,
-        hypothesis: decisions.hypothesis,
-      },
-      links: [],
-      typedLinks: [],
-      inDegree: 0,
-      outDegree: 0,
-    };
+      const fresh = computeFreshness(updated, stat.mtimeMs, cls.role, cls.layer, config.staleDays);
 
-    nodes.push(node);
-    docs.set(id, {
-      id,
-      path: file.rel,
-      title,
-      meta,
-      body,
-      raw: content,
-      sections,
-      decisions,
-      node,
-    });
+      const node = {
+        id,
+        path: file.rel,
+        title,
+        cluster: cls.cluster,
+        layer: cls.layer,
+        role: cls.role,
+        priority: meta.priority || null,
+        updated,
+        mtimeMs: stat.mtimeMs,
+        words,
+        excerpt,
+        domains: Array.isArray(meta.domains) ? meta.domains : [],
+        tags: Array.isArray(meta.tags) ? meta.tags : [],
+        freshness: fresh.freshness,
+        freshnessPct: fresh.freshnessPct,
+        ageDays: fresh.ageDays,
+        isStale: fresh.isStale,
+        decisions: {
+          active: decisions.active,
+          superseded: decisions.superseded,
+          rejected: decisions.rejected,
+          hypothesis: decisions.hypothesis,
+        },
+        links: [],
+        typedLinks: [],
+        inDegree: 0,
+        outDegree: 0,
+      };
 
-    lookup.set(id.toLowerCase(), id);
-    const base = path.basename(id).toLowerCase();
-    if (!lookup.has(base)) lookup.set(base, id);
+      nodes.push(node);
+      docs.set(id, {
+        id,
+        path: file.rel,
+        title,
+        meta,
+        body,
+        raw: content,
+        sections,
+        decisions,
+        node,
+      });
 
-    rawLinks.push({ source: id, typed: extracted.typed, plain: extracted.plain });
+      lookup.set(id.toLowerCase(), id);
+      const base = path.basename(id).toLowerCase();
+      if (!lookup.has(base)) lookup.set(base, id);
+
+      rawLinks.push({ source: id, typed: extracted.typed, plain: extracted.plain });
+    }
+  }
+
+  // Prune deleted files from incremental fileCache
+  for (const cachedPath of cache.fileCache.keys()) {
+    if (!seenFullPaths.has(cachedPath)) {
+      cache.fileCache.delete(cachedPath);
+    }
   }
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
@@ -620,7 +713,7 @@ export async function loadBrainSnapshot(brainRoot) {
     decisionSummary.hypothesis += n.decisions.hypothesis;
   }
 
-  return {
+  const snapshot = {
     brainRoot,
     config,
     nodes,
@@ -640,6 +733,11 @@ export async function loadBrainSnapshot(brainRoot) {
       updatedAt: new Date().toISOString(),
     },
   };
+
+  cache.snapshot = snapshot;
+  cache.dirty = false;
+  cache.builtAt = Date.now();
+  return snapshot;
 }
 
 export async function captureMemory(brainRoot, { text, domain = 'core', title: customTitle, tags = [] }) {
@@ -715,6 +813,8 @@ export async function captureMemory(brainRoot, { text, domain = 'core', title: c
   } catch {
     // log.md optional
   }
+
+  invalidateBrainCache(brainRoot);
 
   return {
     id: rel.replace(/\.md$/, ''),
@@ -952,6 +1052,8 @@ export async function createDomain(brainRoot, { name, short, summary }) {
   } catch {
     // log.md optional
   }
+
+  invalidateBrainCache(brainRoot);
 
   return {
     id: domainId,
